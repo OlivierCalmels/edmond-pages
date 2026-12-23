@@ -1,13 +1,13 @@
 {
   "files": {
     "main.css": "/edmond-pages/static/css/main.871e859f.css",
-    "main.js": "/edmond-pages/static/js/main.26c220d2.js",
+    "main.js": "/edmond-pages/static/js/main.e5484ea8.js",
     "index.html": "/edmond-pages/index.html",
     "main.871e859f.css.map": "/edmond-pages/static/css/main.871e859f.css.map",
-    "main.26c220d2.js.map": "/edmond-pages/static/js/main.26c220d2.js.map"
+    "main.e5484ea8.js.map": "/edmond-pages/static/js/main.e5484ea8.js.map"
   },
   "entrypoints": [
     "static/css/main.871e859f.css",
-    "static/js/main.26c220d2.js"
+    "static/js/main.e5484ea8.js"
   ]
 }
