@@ -4,7 +4,8 @@
    data-depot sert au signalement ; sans lui, le dépôt est déduit de l'adresse github.io.
    data-base="nom" : base IndexedDB de la page (photos, documents), comptée dans la place utilisée.
    Réglable dans la page : --pr-fond, --pr-encre, --pr-accent, --pr-accent-encre, --pr-position:fixed si l'en-tête reste à l'écran,
-   --pr-haut et --pr-droite pour s'écarter d'un autre bouton. */
+   --pr-haut et --pr-droite pour s'écarter d'un autre bouton,
+   --pr-affichage:none pour le cacher pendant une partie. */
 {
   const racine = new URL('.', document.currentScript.src);
   const sw = navigator.serviceWorker;
@@ -26,7 +27,7 @@
     button:disabled{opacity:.6;cursor:default}
     svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
     #ouvrir{position:var(--pr-position,absolute);z-index:1000;top:calc(var(--pr-haut,12px) + env(safe-area-inset-top));right:calc(var(--pr-droite,12px) + env(safe-area-inset-right));
-      width:46px;height:46px;padding:0;display:grid;place-items:center}
+      width:46px;height:46px;padding:0;display:var(--pr-affichage,grid);place-items:center}
     #point{position:absolute;top:-5px;right:-5px;width:16px;height:16px;border-radius:50%;background:var(--a);border:2px solid var(--f)}
     [hidden]{display:none!important}
     dialog{width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:20px;border:0;border-radius:18px;
@@ -105,10 +106,14 @@
   }
 
   // Un téléchargement complet peut être long ; une simple question, non.
+  let avance = () => {};
   const demander = msg => new Promise((ok, non) => {
     const c = new MessageChannel();
     c.port1.onmessage = e => ok(e.data);
-    setTimeout(non, msg.mode === 'hors' || msg.maj ? 90000 : 8000);
+    const long = msg.mode === 'hors' || msg.maj || msg.reparer; let fin;
+    const attendre = () => { clearTimeout(fin); fin = setTimeout(non, long ? 90000 : 8000); };
+    attendre();
+    if (long) avance = attendre; // tant que le téléchargement avance, on patiente
     sw.controller.postMessage(msg, [c.port2]);
   });
   const afficher = r => {
@@ -117,8 +122,9 @@
     $('hl').textContent = mode === 'hors' ? 'Repasser en ligne' : 'Passer hors ligne';
     $('etat').textContent = r.erreur ? 'Téléchargement incomplet. Réessaie avec une meilleure connexion.'
       : mode === 'hors' ? 'Mode hors ligne : tout s’ouvre depuis cet appareil.'
-      : complet ? 'Copie de secours prête : elle s’ouvre toute seule sans Internet.' : 'Copie de secours incomplète.';
+      : complet ? 'Copie de secours prête : elle s’ouvre toute seule sans Internet.' : enCours(r.progres);
   };
+  const enCours = p => p ? `Copie de secours en cours : ${p[0]} fichiers sur ${p[1]}.` : 'Copie de secours incomplète.';
   let tour = 0; // seule la dernière question compte : sw.js peut être remplacé pendant l'attente
   const envoyer = async msg => {
     const moi = ++tour;
@@ -143,7 +149,8 @@
     else $('version').textContent = 'La mise à jour n’a pas abouti. Réessaie avec une meilleure connexion.';
   };
   $('copier').onclick = async () => {
-    try { await navigator.clipboard.writeText(location.href); $('copie').textContent = 'Adresse copiée.'; }
+    $('copie').textContent = ''; // une seconde copie est annoncée elle aussi
+    try { await navigator.clipboard.writeText(location.href); $('copie').textContent = `Adresse copiée : ${location.href}`; }
     catch { $('copie').textContent = `Copie refusée par le navigateur. Voici l’adresse : ${location.href}`; }
   };
 
@@ -214,6 +221,9 @@
       };
       if (sw) {
         const code = await (await lire(new URL('sw.js', racine).href))[1].text();
+        if (!code.includes('FICHIERS = [')) { // grand site : sw.js connaît la liste
+          if (sw.controller && (await demander({ reparer: true })).erreur) throw 0;
+        } else {
         const nom = code.match(/NOM = '([^']+)'/)[1];
         const fichiers = [...code.match(/FICHIERS = \[([^\]]*)\]/)[1].matchAll(/'([^']+)'/g)].map(m => new URL(m[1], racine).href);
         const neufs = await Promise.all(fichiers.map(lire));
@@ -222,6 +232,7 @@
         await Promise.all(neufs.map(([f, r]) => c.put(f, r)));
         const inscrit = await sw.getRegistration(racine);
         if (inscrit?.scope === racine.href) await inscrit.unregister();
+        }
       } else await lire(location.pathname);
       try { sessionStorage.setItem('repare', 1); } catch {}
       location.reload();
@@ -252,6 +263,10 @@
   if (sw) {
     $('etat').textContent = 'Préparation de la copie de secours…';
     sw.addEventListener('controllerchange', () => envoyer({}));
+    sw.addEventListener('message', e => { // grands sites : avancement de la copie
+      if (e.data?.progres) { avance(); if (!complet && mode === 'auto') $('etat').textContent = enCours(e.data.progres); }
+      if (e.data?.pret) { envoyer({}); mesurer(); }
+    });
     if (sw.controller) envoyer({}).then(() => { if (mode !== 'hors') inscrire(); verifier(); });
     else { inscrire(); verifier(); }
     navigator.storage?.persist?.().catch(() => {});
